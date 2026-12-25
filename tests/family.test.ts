@@ -1030,6 +1030,7 @@ test("linked learners can practise and parents see attempt evidence", async (t) 
   sql.exec(readFileSync(new URL("../migrations/0012_practice_subjects.sql", import.meta.url), "utf8"));
   ensureMathematicsJoinTables(sql);
   sql.exec(readFileSync(new URL("../migrations/0013_practice_subject_sessions.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0022_thinking_question_pools.sql", import.meta.url), "utf8"));
   const invite = await issueInvitation(
     db,
     actor("owner"),
@@ -1192,6 +1193,7 @@ test("timed papers need a full unused bank and allow review before submit", asyn
   sql.exec(readFileSync(new URL("../migrations/0011_focus_practice_mode.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0012_practice_subjects.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0013_practice_subject_sessions.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0022_thinking_question_pools.sql", import.meta.url), "utf8"));
   ensureMathematicsJoinTables(sql);
   const invite = await issueInvitation(
     db,
@@ -1360,6 +1362,7 @@ test("learners can practise from the Reading question bank", async (t) => {
   sql.exec(readFileSync(new URL("../migrations/0011_focus_practice_mode.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0012_practice_subjects.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0013_practice_subject_sessions.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0022_thinking_question_pools.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0014_reading_knowledge.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0015_reading_questions.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/0016_reading_evidence_kinds.sql", import.meta.url), "utf8"));

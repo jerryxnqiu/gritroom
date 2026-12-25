@@ -45,6 +45,7 @@ export type PracticeQuestion = {
   correctOption: string;
   imageKey: string | null;
   explanationEn: string | null;
+  practicePool?: "general" | "focus";
 };
 
 export type PracticeAttemptView = {
@@ -186,12 +187,37 @@ function shuffleQuestions(bank: PracticeQuestion[]) {
   return copy;
 }
 
-function pickQuestions(bank: PracticeQuestion[], mode: PracticeMode, goal: ExamGoal) {
+export function pickQuestions(bank: PracticeQuestion[], mode: PracticeMode, goal: ExamGoal) {
   if (!bank.length) return [];
   if (mode === "diagnostic") return bank;
   const shuffled = shuffleQuestions(bank);
   if (mode === "timed") {
-    return shuffled.slice(0, timedPaperSpec(goal).questions);
+    // Round-robin across skills so stock-heavy weak areas do not dominate a paper.
+    const groups = new Map<string, PracticeQuestion[]>();
+    for (const question of shuffled) {
+      const group = groups.get(question.blueprintId) ?? [];
+      group.push(question);
+      groups.set(question.blueprintId, group);
+    }
+    const paper: PracticeQuestion[] = [];
+    const limit = timedPaperSpec(goal).questions;
+    while (paper.length < limit) {
+      let added = false;
+      for (const group of groups.values()) {
+        const question = group.pop();
+        if (!question) continue;
+        paper.push(question);
+        added = true;
+        if (paper.length === limit) break;
+      }
+      if (!added) break;
+    }
+    return shuffleQuestions(paper);
+  }
+  if (mode === "focus") {
+    const reserved = shuffled.filter((question) => question.practicePool === "focus");
+    const general = shuffled.filter((question) => question.practicePool !== "focus");
+    return [...reserved, ...general].slice(0, SHORT_SET_SIZE);
   }
   return shuffled.slice(0, Math.min(SHORT_SET_SIZE, shuffled.length));
 }
@@ -208,6 +234,7 @@ export async function listWeakBlueprintIds(
      FROM practice_attempts a
      WHERE a.profile_id = ? AND a.exam_goal = ? AND a.subject = 'thinking'
        AND a.finalized_at IS NOT NULL AND a.is_correct = 0
+       AND a.selected_option IS NOT NULL
        AND a.blueprint_id IS NOT NULL
      GROUP BY a.blueprint_id
      ORDER BY misses DESC, a.blueprint_id
@@ -223,7 +250,7 @@ export async function countUnusedWeakPracticeQuestions(
 ) {
   const weakIds = await listWeakBlueprintIds(db, profileId, examGoal);
   if (!weakIds.length) return 0;
-  const unused = await loadUnusedPracticeQuestions(db, profileId, examGoal, weakIds);
+  const unused = await loadUnusedPracticeQuestions(db, profileId, examGoal, weakIds, "focus");
   return unused.length;
 }
 
@@ -278,13 +305,19 @@ export async function latestPracticeSession(db: D1Database, profileId: string, e
 }
 
 /** Latest active bank items whose blueprints apply to the exam goal. */
-export async function loadActivePracticeQuestions(db: D1Database, blueprintIds: string[]) {
+export async function loadActivePracticeQuestions(
+  db: D1Database,
+  blueprintIds: string[],
+  examGoal: ExamGoal,
+  mode: PracticeMode = "daily",
+) {
   if (!blueprintIds.length) return [] as PracticeQuestion[];
   const placeholders = blueprintIds.map(() => "?").join(", ");
   const { results } = await db.prepare(
     `SELECT q.id, q.version, q.blueprint_id AS blueprintId, q.blueprint_version AS blueprintVersion,
             q.prompt, q.options_json AS optionsJson, q.correct_option AS correctOption,
-            q.image_key AS imageKey, q.explanation_en AS explanationEn
+            q.image_key AS imageKey, q.explanation_en AS explanationEn,
+            q.practice_pool AS practicePool
      FROM practice_questions q
      WHERE q.status = 'active' AND q.subject = 'thinking'
        AND q.blueprint_id IN (${placeholders})
@@ -292,8 +325,10 @@ export async function loadActivePracticeQuestions(db: D1Database, blueprintIds: 
          SELECT MAX(other.version) FROM practice_questions other
          WHERE other.id = q.id AND other.status = 'active' AND other.subject = 'thinking'
        )
+       AND (q.exam_goal IS NULL OR q.exam_goal = ?)
+       AND (q.practice_pool = 'general' OR ? = 'focus')
      ORDER BY q.blueprint_id, q.id`,
-  ).bind(...blueprintIds).all<PracticeQuestion>();
+  ).bind(...blueprintIds, examGoal, mode).all<PracticeQuestion>();
   return results;
 }
 
@@ -303,13 +338,15 @@ export async function loadUnusedPracticeQuestions(
   profileId: string,
   examGoal: ExamGoal,
   blueprintIds: string[],
+  mode: PracticeMode = "daily",
 ) {
   if (!blueprintIds.length) return [] as PracticeQuestion[];
   const placeholders = blueprintIds.map(() => "?").join(", ");
   const { results } = await db.prepare(
     `SELECT q.id, q.version, q.blueprint_id AS blueprintId, q.blueprint_version AS blueprintVersion,
             q.prompt, q.options_json AS optionsJson, q.correct_option AS correctOption,
-            q.image_key AS imageKey, q.explanation_en AS explanationEn
+            q.image_key AS imageKey, q.explanation_en AS explanationEn,
+            q.practice_pool AS practicePool
      FROM practice_questions q
      WHERE q.status = 'active' AND q.subject = 'thinking'
        AND q.blueprint_id IN (${placeholders})
@@ -317,6 +354,8 @@ export async function loadUnusedPracticeQuestions(
          SELECT MAX(other.version) FROM practice_questions other
          WHERE other.id = q.id AND other.status = 'active' AND other.subject = 'thinking'
        )
+       AND (q.exam_goal IS NULL OR q.exam_goal = ?)
+       AND (q.practice_pool = 'general' OR ? = 'focus')
        AND NOT EXISTS (
          SELECT 1 FROM practice_attempts a
          WHERE a.profile_id = ? AND a.exam_goal = ? AND a.subject = 'thinking'
@@ -324,7 +363,7 @@ export async function loadUnusedPracticeQuestions(
            AND a.finalized_at IS NOT NULL
        )
      ORDER BY q.blueprint_id, q.id`,
-  ).bind(...blueprintIds, profileId, examGoal).all<PracticeQuestion>();
+  ).bind(...blueprintIds, examGoal, mode, profileId, examGoal).all<PracticeQuestion>();
   return results;
 }
 
@@ -458,9 +497,10 @@ export async function startPracticeSession(
     profile.id,
     profile.examGoal,
     dealBlueprintIds,
+    mode,
   );
   if (!unused.length) {
-    const bank = await loadActivePracticeQuestions(db, dealBlueprintIds);
+    const bank = await loadActivePracticeQuestions(db, dealBlueprintIds, profile.examGoal, mode);
     if (!bank.length && mode === "focus") {
       return {
         ok: false,
