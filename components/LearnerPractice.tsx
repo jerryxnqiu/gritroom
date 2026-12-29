@@ -794,8 +794,8 @@ export function LearnerPractice({
               {reading
                 ? "Practice uses whole Reading articles (each article’s answers stay together). The set aims for about ten answers and allows one minute per answer in total, including reviews."
                 : mathematics
-                  ? "Do a mixed ten-question set, or practise only the Mathematics skills you miss most. The set clock allows one minute per question in total (10 questions → 10 minutes), including reviews."
-                  : "Do a mixed ten-question set, or practise only the skills you miss most. The set clock allows one minute per question in total (10 questions → 10 minutes), including reviews."}
+                  ? "A mixed ten-question set still includes Mathematics skills you miss most. When recent scores are strong, the rest of the set spreads across less-seen skills to find gaps. You can also practise only the skills you miss most. The set clock allows one minute per question in total (10 questions → 10 minutes), including reviews."
+                  : "A mixed ten-question set still includes skills you miss most. When recent scores are strong, the rest of the set spreads across less-seen skills to find gaps. You can also practise only the skills you miss most. The set clock allows one minute per question in total (10 questions → 10 minutes), including reviews."}
             </p>
             <div className="actions practice-start-actions">
               {canStartPractice ? (

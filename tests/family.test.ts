@@ -714,6 +714,9 @@ test("shelf evidence is limited to the authorised child and chosen exam archive"
   assert.match(bankBrief, /balanced timed-paper pool/);
   assert.match(bankBrief, /Do NOT skew the timed-paper pool toward weak spots/);
   assert.match(bankBrief, /slightly concise/);
+  assert.match(bankBrief, /CRITICAL variety/);
+  assert.match(bankBrief, /Place items A, B, C/);
+  assert.match(bankBrief, /Repeated stem openings already in the bank/);
   assert.match(bankBrief, /40-question timed paper/);
   assert.match(bankBrief, /Weak-spot blueprints for this learner/);
   assert.match(bankBrief, /subject = 'thinking'/);
@@ -791,6 +794,11 @@ test("shelf evidence is limited to the authorised child and chosen exam archive"
   assert.match(mathematicsBrief, /ADD about 80 new active mathematics_questions/);
   assert.match(mathematicsBrief, /2 full 35-question timed papers \(70\) plus 10 weak-spot items \(80 total\)/);
   assert.match(mathematicsBrief, /exactly about 10 on the learner’s weak-spot mathematics blueprints/);
+  assert.match(mathematicsBrief, /CRITICAL variety/);
+  assert.match(mathematicsBrief, /Repeated stem openings already in the bank/);
+  assert.match(mathematicsBrief, /The graph joins neighbouring points with straight/);
+  assert.match(mathematicsBrief, /A 5 by 5 grid has columns numbered left to right/);
+  assert.match(mathematicsBrief, /Do NOT skew the two timed-paper pools toward weak spots/);
   assert.match(mathematicsBrief, /mathematics_practice_pack/);
   const writingBrief = buildCodexBankBrief({
     profileId: "p1",
@@ -1567,4 +1575,73 @@ test("learners can practise Mathematics weak-spot skills", async (t) => {
   for (const attempt of focused.session.attempts) {
     assert.ok(attempt.questionId?.startsWith("mq-num-"));
   }
+});
+
+test("Mathematics daily sets load recent accuracy and skill coverage", async (t) => {
+  const { sql, db } = fixture();
+  t.after(() => sql.close());
+  sql.exec(readFileSync(new URL("../migrations/0004_thinking_knowledge.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0005_resource_shelf.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0006_learning_inputs.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0007_practice_questions.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0008_practice_explanations.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0010_timed_draft_answers.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/0011_focus_practice_mode.sql", import.meta.url), "utf8"));
+  sql.exec(`
+    ALTER TABLE practice_sessions ADD COLUMN subject TEXT NOT NULL DEFAULT 'thinking'
+      CHECK (subject IN ('thinking', 'reading', 'mathematics', 'writing'));
+    ALTER TABLE practice_attempts ADD COLUMN subject TEXT NOT NULL DEFAULT 'thinking'
+      CHECK (subject IN ('thinking', 'reading', 'mathematics', 'writing'));
+  `);
+  ensureMathematicsJoinTables(sql);
+  sql.exec(`
+    INSERT INTO mathematics_blueprints
+      (id, version, skill, title, method, authoring_rule, verification_rule)
+    VALUES
+      ('number-sense', 1, 'Number', 'Number sense', 'm', 'a', 'v'),
+      ('space', 1, 'Space', 'Space', 'm', 'a', 'v');
+  `);
+
+  const invite = await issueInvitation(
+    db,
+    actor("owner"),
+    { profileId: "p1", email: actor("learner").email, role: "learner" },
+    accepted,
+  );
+  assert.ok(invite.ok);
+  assert.equal((await acceptInvitation(db, actor("learner"), invite.id)).ok, true);
+
+  const options = '{"A":"1","B":"2","C":"3","D":"4","E":"5"}';
+  for (let index = 0; index < 8; index += 1) {
+    sql.prepare(
+      `INSERT INTO mathematics_questions
+         (id, version, exam_goal, blueprint_id, prompt, options_json, correct_option, explanation_en, status, created_at)
+       VALUES (?, 1, 'selective', 'number-sense', ?, ?, 'A', 'why', 'active', ?)`,
+    ).run(`mq-num-${index}`, `Number prompt ${index}`, options, `2026-11-20T10:0${index}:00.000Z`);
+    sql.prepare(
+      `INSERT INTO mathematics_questions
+         (id, version, exam_goal, blueprint_id, prompt, options_json, correct_option, explanation_en, status, created_at)
+       VALUES (?, 1, 'selective', 'space', ?, ?, 'A', 'why', 'active', ?)`,
+    ).run(`mq-space-${index}`, `Space prompt ${index}`, options, `2026-11-20T11:0${index}:00.000Z`);
+  }
+
+  sql.exec(`
+    INSERT INTO practice_sessions(id, profile_id, exam_goal, mode, status, started_at, completed_at, is_focus, subject)
+    VALUES('psn-math-daily','p1','selective','daily','completed','2026-11-20T09:00:00.000Z','2026-11-20T09:10:00.000Z',0,'mathematics');
+    INSERT INTO practice_attempts
+      (id, session_id, profile_id, exam_goal, subject, question_id, question_version,
+       question_prompt, options_json, correct_option, selected_option, is_correct, finalized_at, created_at)
+    VALUES
+      ('pat-math-daily-1','psn-math-daily','p1','selective','mathematics','mq-num-0',1,
+       'Number prompt 0','${options}','A','B',0,'2026-11-20T09:05:00.000Z','2026-11-20T09:01:00.000Z'),
+      ('pat-math-daily-2','psn-math-daily','p1','selective','mathematics','mq-num-1',1,
+       'Number prompt 1','${options}','A','A',1,'2026-11-20T09:06:00.000Z','2026-11-20T09:02:00.000Z');
+  `);
+
+  const started = await startMathematicsPracticeSession(db, "learner", "daily");
+  assert.equal(started.ok, true);
+  if (!started.ok) return;
+  assert.equal(started.session.subject, "mathematics");
+  assert.equal(started.session.attempts.length, 10);
+  assert.ok(started.session.attempts.some((attempt) => attempt.questionId?.startsWith("mq-num-")));
 });

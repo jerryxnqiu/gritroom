@@ -187,39 +187,175 @@ function shuffleQuestions(bank: PracticeQuestion[]) {
   return copy;
 }
 
-export function pickQuestions(bank: PracticeQuestion[], mode: PracticeMode, goal: ExamGoal) {
+/** Opening fingerprint so near-identical templates are not served together. */
+export function thinkingStemKey(prompt: string) {
+  return prompt.replace(/\s+/g, " ").trim().slice(0, 56).toLowerCase();
+}
+
+export type DiversePickItem = {
+  id: string;
+  blueprintId: string | null;
+  prompt: string;
+};
+
+export type PracticePickMix = {
+  weakIds: string[];
+  recentAccuracy: number | null;
+  recentBlueprintCounts?: Record<string, number>;
+};
+
+export const HIGH_ACCURACY_THRESHOLD = 0.75;
+
+function shuffleItems<T>(bank: T[]) {
+  const copy = [...bank];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[swap]] = [copy[swap]!, copy[index]!];
+  }
+  return copy;
+}
+
+/** Round-robin across skills, preferring unused stem openings, then filling if needed. */
+export function pickDiverseQuestions<T extends DiversePickItem>(
+  bank: T[],
+  limit: number,
+  recentBlueprintCounts: Record<string, number> = {},
+) {
+  if (!bank.length || limit <= 0) return [] as T[];
+  const shuffled = shuffleItems(bank);
+  const groups = new Map<string, T[]>();
+  for (const question of shuffled) {
+    const key = question.blueprintId || "unclassified";
+    const group = groups.get(key) ?? [];
+    group.push(question);
+    groups.set(key, group);
+  }
+  const orderedKeys = [...groups.keys()].sort((left, right) =>
+    (recentBlueprintCounts[left] ?? 0) - (recentBlueprintCounts[right] ?? 0)
+    || left.localeCompare(right),
+  );
+  const paper: T[] = [];
+  const usedStems = new Set<string>();
+
+  while (paper.length < limit) {
+    let added = false;
+    for (const key of orderedKeys) {
+      const group = groups.get(key);
+      if (paper.length >= limit) break;
+      if (!group?.length) continue;
+      const fresh = group.findIndex((question) => !usedStems.has(thinkingStemKey(question.prompt)));
+      const [question] = group.splice(fresh >= 0 ? fresh : 0, 1);
+      if (!question) continue;
+      paper.push(question);
+      usedStems.add(thinkingStemKey(question.prompt));
+      added = true;
+    }
+    if (!added) break;
+  }
+  return shuffleItems(paper);
+}
+
+/**
+ * Daily mix: keep testing repeated misses, and when accuracy is high,
+ * spend the rest of the set probing less-seen skills for gaps.
+ */
+export function pickAdaptiveDailyQuestions<T extends DiversePickItem>(
+  unused: T[],
+  limit: number,
+  mix?: PracticePickMix,
+) {
+  if (!mix?.weakIds.length) {
+    return pickDiverseQuestions(unused, limit, mix?.recentBlueprintCounts);
+  }
+  const weak = new Set(mix.weakIds);
+  const weakUnused = unused.filter((question) => question.blueprintId && weak.has(question.blueprintId));
+  const otherUnused = unused.filter((question) => !question.blueprintId || !weak.has(question.blueprintId));
+  const highAccuracy = mix.recentAccuracy != null && mix.recentAccuracy >= HIGH_ACCURACY_THRESHOLD;
+  const weakSlots = weakUnused.length
+    ? Math.min(weakUnused.length, highAccuracy ? 3 : 5, limit)
+    : 0;
+  const fromWeak = pickDiverseQuestions(weakUnused, weakSlots, mix.recentBlueprintCounts);
+  const fromOther = pickDiverseQuestions(
+    otherUnused,
+    Math.max(0, limit - fromWeak.length),
+    mix.recentBlueprintCounts,
+  );
+  const picked = [...fromWeak, ...fromOther];
+  if (picked.length >= limit) return shuffleItems(picked).slice(0, limit);
+  const used = new Set(picked.map((question) => question.id));
+  const fill = pickDiverseQuestions(
+    unused.filter((question) => !used.has(question.id)),
+    limit - picked.length,
+    mix.recentBlueprintCounts,
+  );
+  return shuffleItems([...picked, ...fill]);
+}
+
+export function pickQuestions(
+  bank: PracticeQuestion[],
+  mode: PracticeMode,
+  goal: ExamGoal,
+  mix?: PracticePickMix,
+) {
   if (!bank.length) return [];
   if (mode === "diagnostic") return bank;
   const shuffled = shuffleQuestions(bank);
   if (mode === "timed") {
-    // Round-robin across skills so stock-heavy weak areas do not dominate a paper.
-    const groups = new Map<string, PracticeQuestion[]>();
-    for (const question of shuffled) {
-      const group = groups.get(question.blueprintId) ?? [];
-      group.push(question);
-      groups.set(question.blueprintId, group);
-    }
-    const paper: PracticeQuestion[] = [];
-    const limit = timedPaperSpec(goal).questions;
-    while (paper.length < limit) {
-      let added = false;
-      for (const group of groups.values()) {
-        const question = group.pop();
-        if (!question) continue;
-        paper.push(question);
-        added = true;
-        if (paper.length === limit) break;
-      }
-      if (!added) break;
-    }
-    return shuffleQuestions(paper);
+    return pickDiverseQuestions(shuffled, timedPaperSpec(goal).questions);
   }
   if (mode === "focus") {
     const reserved = shuffled.filter((question) => question.practicePool === "focus");
     const general = shuffled.filter((question) => question.practicePool !== "focus");
-    return [...reserved, ...general].slice(0, SHORT_SET_SIZE);
+    if (reserved.length >= SHORT_SET_SIZE) {
+      return pickDiverseQuestions(reserved, SHORT_SET_SIZE);
+    }
+    const fromReserved = pickDiverseQuestions(reserved, reserved.length);
+    const fromGeneral = pickDiverseQuestions(general, SHORT_SET_SIZE - fromReserved.length);
+    return shuffleQuestions([...fromReserved, ...fromGeneral]);
   }
-  return shuffled.slice(0, Math.min(SHORT_SET_SIZE, shuffled.length));
+  return pickAdaptiveDailyQuestions(shuffled, Math.min(SHORT_SET_SIZE, shuffled.length), mix);
+}
+
+export async function recentPracticeAccuracy(
+  db: D1Database,
+  profileId: string,
+  examGoal: ExamGoal,
+  subject: PracticeSubject,
+  limit = 40,
+) {
+  const row = await db.prepare(
+    `SELECT AVG(is_correct) AS accuracy
+     FROM (
+       SELECT is_correct
+       FROM practice_attempts
+       WHERE profile_id = ? AND exam_goal = ? AND subject = ?
+         AND finalized_at IS NOT NULL AND is_correct IS NOT NULL
+       ORDER BY finalized_at DESC
+       LIMIT ?
+     ) recent`,
+  ).bind(profileId, examGoal, subject, Math.max(1, limit)).first<{ accuracy: number | null }>();
+  return row?.accuracy == null ? null : Number(row.accuracy);
+}
+
+export async function recentThinkingBlueprintCounts(
+  db: D1Database,
+  profileId: string,
+  examGoal: ExamGoal,
+  limit = 80,
+) {
+  const { results } = await db.prepare(
+    `SELECT blueprint_id AS blueprintId, COUNT(*) AS n
+     FROM (
+       SELECT blueprint_id
+       FROM practice_attempts
+       WHERE profile_id = ? AND exam_goal = ? AND subject = 'thinking'
+         AND finalized_at IS NOT NULL AND blueprint_id IS NOT NULL
+       ORDER BY finalized_at DESC
+       LIMIT ?
+     ) recent
+     GROUP BY blueprint_id`,
+  ).bind(profileId, examGoal, Math.max(1, limit)).all<{ blueprintId: string; n: number }>();
+  return Object.fromEntries(results.map((row) => [row.blueprintId, Number(row.n)]));
 }
 
 /** Blueprints this learner misses most often (for focused short rounds). */
@@ -529,7 +665,14 @@ export async function startPracticeSession(
       };
     }
   }
-  const questions = pickQuestions(unused, mode, profile.examGoal);
+  const mix = mode === "daily"
+    ? {
+      weakIds: await listWeakBlueprintIds(db, profile.id, profile.examGoal),
+      recentAccuracy: await recentPracticeAccuracy(db, profile.id, profile.examGoal, "thinking"),
+      recentBlueprintCounts: await recentThinkingBlueprintCounts(db, profile.id, profile.examGoal),
+    }
+    : undefined;
+  const questions = pickQuestions(unused, mode, profile.examGoal, mix);
 
   const sessionId = createId("psn");
   const startedAt = nowIso();

@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { loadActivePracticeQuestions, loadUnusedPracticeQuestions, listWeakBlueprintIds, pickQuestions, type PracticeQuestion } from "../lib/practice.ts";
+import {
+  HIGH_ACCURACY_THRESHOLD,
+  loadActivePracticeQuestions,
+  loadUnusedPracticeQuestions,
+  listWeakBlueprintIds,
+  pickAdaptiveDailyQuestions,
+  pickDiverseQuestions,
+  pickQuestions,
+  type PracticeQuestion,
+} from "../lib/practice.ts";
 
 function fixture() {
   const sql = new DatabaseSync(":memory:");
@@ -90,4 +99,77 @@ test("focused short rounds prioritise the ten reserved reinforcement items", () 
   const reserved = Array.from({length:10},(_,i)=>question(`reserved-${i}`,"weak","focus"));
   const general = Array.from({length:100},(_,i)=>question(`general-${i}`,"weak"));
   assert.deepEqual(new Set(pickQuestions([...general,...reserved],"focus","selective").map(q=>q.id)), new Set(reserved.map(q=>q.id)));
+});
+
+test("short practice sets mix skills and avoid repeated stem openings", () => {
+  const bank: PracticeQuestion[] = [];
+  for (let skill = 0; skill < 5; skill++) {
+    for (let n = 0; n < 6; n++) {
+      bank.push({
+        ...question(`${skill}-${n}`, `${skill}`),
+        prompt: n < 3
+          ? "Place items A, B, C, D, E, F once each in the numbered row."
+          : `Unique ${skill}-${n} stem about a different setting.`,
+      });
+    }
+  }
+  const picked = pickQuestions(bank, "daily", "selective");
+  assert.equal(picked.length, 10);
+  assert.ok(new Set(picked.map((item) => item.blueprintId)).size >= 4);
+  const openings = picked.map((item) => item.prompt.slice(0, 56).toLowerCase());
+  assert.ok(openings.filter((item) => item.startsWith("place items a, b, c")).length <= 1);
+});
+
+test("high accuracy daily sets still keep repeated misses while probing other skills", () => {
+  const bank = [
+    ...Array.from({ length: 12 }, (_, n) => ({
+      id: `weak-${n}`,
+      blueprintId: "weak",
+      prompt: `Weak skill item ${n} about a missed method.`,
+    })),
+    ...["number", "space", "data", "algebra"].flatMap((skill) =>
+      Array.from({ length: 6 }, (_, n) => ({
+        id: `${skill}-${n}`,
+        blueprintId: skill,
+        prompt: `Unique ${skill}-${n} stem about a different setting.`,
+      })),
+    ),
+  ];
+  const high = pickAdaptiveDailyQuestions(bank, 10, {
+    weakIds: ["weak"],
+    recentAccuracy: HIGH_ACCURACY_THRESHOLD,
+  });
+  assert.equal(high.length, 10);
+  assert.equal(high.filter((item) => item.blueprintId === "weak").length, 3);
+  assert.ok(new Set(high.filter((item) => item.blueprintId !== "weak").map((item) => item.blueprintId)).size >= 3);
+
+  const lower = pickAdaptiveDailyQuestions(bank, 10, {
+    weakIds: ["weak"],
+    recentAccuracy: 0.5,
+  });
+  assert.equal(lower.filter((item) => item.blueprintId === "weak").length, 5);
+});
+
+test("mathematics daily and timed picks mix skills and avoid repeated stem openings", () => {
+  const bank = [];
+  for (const skill of ["number-sense", "measurement-space", "data-chance", "fractions-ratio", "patterns-algebra"]) {
+    for (let n = 0; n < 8; n++) {
+      bank.push({
+        id: `${skill}-${n}`,
+        blueprintId: skill,
+        prompt: n < 3
+          ? "A bar chart shows the number of tickets sold each day."
+          : `Unique ${skill}-${n} stem about a different setting.`,
+      });
+    }
+  }
+  const daily = pickAdaptiveDailyQuestions(bank, 10);
+  assert.equal(daily.length, 10);
+  assert.ok(new Set(daily.map((item) => item.blueprintId)).size >= 4);
+  assert.ok(daily.filter((item) => item.prompt.toLowerCase().startsWith("a bar chart shows")).length <= 1);
+
+  const timed = pickDiverseQuestions(bank, 35);
+  assert.equal(timed.length, 35);
+  assert.ok(new Set(timed.map((item) => item.blueprintId)).size >= 5);
+  assert.ok(timed.filter((item) => item.prompt.toLowerCase().startsWith("a bar chart shows")).length <= 10);
 });

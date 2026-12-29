@@ -1,6 +1,13 @@
 import type { ExamGoal } from "./family";
 import { createId } from "./ids.ts";
-import { getPracticeSession, type PracticeMode, type PracticeSessionView } from "./practice.ts";
+import {
+  getPracticeSession,
+  pickAdaptiveDailyQuestions,
+  pickDiverseQuestions,
+  recentPracticeAccuracy,
+  type PracticeMode,
+  type PracticeSessionView,
+} from "./practice.ts";
 import { nowIso } from "./time.ts";
 
 const SHORT_SET_SIZE = 10;
@@ -108,20 +115,43 @@ export async function loadUnusedMathematicsQuestions(
   return results;
 }
 
+export async function recentMathematicsBlueprintCounts(
+  db: D1Database,
+  profileId: string,
+  examGoal: ExamGoal,
+  limit = 80,
+) {
+  const { results } = await db.prepare(
+    `SELECT q.blueprint_id AS blueprintId, COUNT(*) AS n
+     FROM (
+       SELECT question_id, question_version
+       FROM practice_attempts
+       WHERE profile_id = ? AND exam_goal = ? AND subject = 'mathematics'
+         AND finalized_at IS NOT NULL
+       ORDER BY finalized_at DESC
+       LIMIT ?
+     ) recent
+     JOIN mathematics_questions q
+       ON q.id = recent.question_id AND q.version = recent.question_version
+     WHERE q.blueprint_id IS NOT NULL
+     GROUP BY q.blueprint_id`,
+  ).bind(profileId, examGoal, Math.max(1, limit)).all<{ blueprintId: string; n: number }>();
+  return Object.fromEntries(results.map((row) => [row.blueprintId, Number(row.n)]));
+}
+
 function pickMathematicsQuestions(
   unused: MathematicsQuestion[],
   mode: PracticeMode,
   examGoal: ExamGoal,
+  mix?: { weakIds: string[]; recentAccuracy: number | null; recentBlueprintCounts?: Record<string, number> },
 ) {
-  const shuffled = [...unused];
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(Math.random() * (index + 1));
-    [shuffled[index], shuffled[swap]] = [shuffled[swap]!, shuffled[index]!];
-  }
   if (mode === "timed") {
-    return shuffled.slice(0, mathematicsTimedPaperSpec(examGoal).questions);
+    return pickDiverseQuestions(unused, mathematicsTimedPaperSpec(examGoal).questions);
   }
-  return shuffled.slice(0, Math.min(SHORT_SET_SIZE, shuffled.length));
+  if (mode === "focus") {
+    return pickDiverseQuestions(unused, Math.min(SHORT_SET_SIZE, unused.length));
+  }
+  return pickAdaptiveDailyQuestions(unused, Math.min(SHORT_SET_SIZE, unused.length), mix);
 }
 
 function storedMathematicsSessionMode(mode: PracticeMode) {
@@ -209,7 +239,14 @@ export async function startMathematicsPracticeSession(
     }
   }
 
-  const questions = pickMathematicsQuestions(unused, mode, profile.examGoal);
+  const mix = mode === "daily"
+    ? {
+      weakIds: await listWeakMathematicsBlueprintIds(db, profile.id, profile.examGoal),
+      recentAccuracy: await recentPracticeAccuracy(db, profile.id, profile.examGoal, "mathematics"),
+      recentBlueprintCounts: await recentMathematicsBlueprintCounts(db, profile.id, profile.examGoal),
+    }
+    : undefined;
+  const questions = pickMathematicsQuestions(unused, mode, profile.examGoal, mix);
   const sessionId = createId("psn");
   const startedAt = nowIso();
   const stored = storedMathematicsSessionMode(mode);
