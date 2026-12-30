@@ -678,7 +678,7 @@ export function LearnerPractice({
     return (
       <>
         {sectionNav}
-        <LearnerCoachTips subject={subject} tips={initialCoachTips} />
+        <LearnerCoachTips key={`${profile.id}:${subject}:tips`} subject={subject} tips={initialCoachTips} />
       </>
     );
   }
@@ -688,6 +688,7 @@ export function LearnerPractice({
       <>
         {sectionNav}
         <LearnerResults
+          key={`${profile.id}:${profile.examGoal}:${subject}`}
           subject={subject}
           examGoal={profile.examGoal}
           initialSessions={initialResultSessions}

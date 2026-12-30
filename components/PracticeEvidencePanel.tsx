@@ -151,6 +151,7 @@ export async function PracticeEvidencePanel({
 
       <CollapsibleSection title="Shelf findings">
         <SubjectFindingsPanel
+          key={`${profile.id}:${goal}:${subject}`}
           nickname={profile.nickname}
           archiveLabel={examLabel(goal)}
           moduleLabel={moduleLabel}
@@ -163,6 +164,7 @@ export async function PracticeEvidencePanel({
         <div className="family-subsection">
           <h3>Practice papers</h3>
           <PracticeEvidence
+            key={`${profile.id}:${goal}:${subject}`}
             profileId={profile.id}
             goal={goal}
             subject={subject}

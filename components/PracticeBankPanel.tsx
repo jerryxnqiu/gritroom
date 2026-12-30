@@ -66,6 +66,7 @@ export async function PracticeBankPanel({
       {subject === "reading" ? (
         <>
           <AskCodexBankButton
+            key={`${profile.id}:${goal}:reading:bank`}
             profileId={profile.id}
             goal={goal}
             subject="reading"
@@ -77,6 +78,7 @@ export async function PracticeBankPanel({
             Mimics uploaded Passage sets + official samples, tops the bank up to a full timed Reading paper (38 Selective / 33 OC answers) with official block coverage, biases new stems toward weak Reading skills from past misses, inserts live items into reading_questions for Learner room → Reading, and saves a pack summary into Reading evidence.
           </p>
           <AskCodexBankButton
+            key={`${profile.id}:${goal}:reading:remediation`}
             profileId={profile.id}
             goal={goal}
             subject="reading"
@@ -94,6 +96,7 @@ export async function PracticeBankPanel({
       ) : subject === "writing" ? (
         <>
           <AskCodexBankButton
+            key={`${profile.id}:${goal}:writing`}
             profileId={profile.id}
             goal={goal}
             subject="writing"
@@ -108,6 +111,7 @@ export async function PracticeBankPanel({
         </>
       ) : (
         <AskCodexBankButton
+          key={`${profile.id}:${goal}:${subject}`}
           profileId={profile.id}
           goal={goal}
           subject={subject}
@@ -143,6 +147,7 @@ export async function PracticeBankPanel({
             Those notes appear in the learner room and under practice evidence.
           </p>
           <AskCodexAttemptReviewButton
+            key={`${profile.id}:${goal}:${subject}`}
             profileId={profile.id}
             goal={goal}
             subject={subject}
