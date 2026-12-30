@@ -108,6 +108,7 @@ export default async function ParentPage({
           <ParentSectionNav />
           <ParentSectionView id="progress">
             <ParentProgressPanel
+              key={`${selected.id}:${goal}:${subject}`}
               nickname={selected.nickname}
               archiveLabel={examLabel(goal)}
               subjectLabel={subjectLabel(subject)}
