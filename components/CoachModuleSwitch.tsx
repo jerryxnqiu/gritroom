@@ -24,6 +24,7 @@ export function CoachModuleSwitch({
           className={item === subject ? "button" : "button secondary"}
           aria-current={item === subject ? "true" : undefined}
           href={coachArchiveHref({ subject: item, profileId, hash })}
+          scroll={false}
         >
           {subjectLabel(item)}
         </Link>

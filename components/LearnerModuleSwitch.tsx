@@ -22,6 +22,7 @@ export function LearnerModuleSwitch({
           className={item === subject ? "button" : "button secondary"}
           aria-current={item === subject ? "true" : undefined}
           href={learnerArchiveHref({ subject: item, hash })}
+          scroll={false}
         >
           {subjectLabel(item)}
         </Link>

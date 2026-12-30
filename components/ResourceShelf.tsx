@@ -36,7 +36,7 @@ export async function ResourceShelf({
 
   return (
     <section className="panel family-panel" id="shelf" aria-labelledby="resource-shelf-heading">
-      <p className="eyebrow">04 / Practice inputs</p>
+      <p className="eyebrow">Practice inputs</p>
       <h2 id="resource-shelf-heading">{moduleLabel} resource shelf</h2>
       <p className="lede">
         Store coaching reports, marked paper tests, and miscellaneous practice sources for {profile.nickname}’s {moduleLabel} module.

@@ -41,7 +41,7 @@ export function ParentProgressPanel({
 
   return (
     <section className="panel family-panel" id="progress" aria-labelledby="progress-heading">
-      <p className="eyebrow">01 / Progress</p>
+      <p className="eyebrow">Progress</p>
       <h2 id="progress-heading">{nickname}’s {moduleLabel} snapshot</h2>
       <p className="lede">
         {writing

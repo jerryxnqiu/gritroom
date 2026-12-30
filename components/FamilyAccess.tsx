@@ -66,7 +66,7 @@ export function FamilyAccess({
 
   return (
     <section className="panel family-panel" id="family" aria-labelledby="family-access-heading">
-      <p className="eyebrow">01 / Family access</p>
+      <p className="eyebrow">Family access</p>
       <h2 id="family-access-heading">Family access</h2>
       <p className="lede">Manage each child’s profile and exam goal.</p>
       {selected && profiles.length > 1 ? (

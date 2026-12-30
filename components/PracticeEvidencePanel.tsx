@@ -49,7 +49,7 @@ export async function PracticeEvidencePanel({
 
   return (
     <section className="panel family-panel" id="evidence" aria-labelledby="practice-evidence-heading">
-      <p className="eyebrow">05 / Practice evidence</p>
+      <p className="eyebrow">Practice evidence</p>
       <h2 id="practice-evidence-heading">{moduleLabel} evidence</h2>
       <p className="lede">
         {subject === "reading"

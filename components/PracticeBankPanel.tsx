@@ -35,7 +35,7 @@ export async function PracticeBankPanel({
 
   return (
     <section className="panel family-panel" id="bank" aria-labelledby="practice-bank-heading">
-      <p className="eyebrow">03 / Practice bank</p>
+      <p className="eyebrow">Practice bank</p>
       <h2 id="practice-bank-heading">
         {subject === "writing" ? `Support ${moduleLabel.toLowerCase()}` : `Generate ${moduleLabel.toLowerCase()} bank`}
       </h2>

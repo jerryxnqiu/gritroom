@@ -33,6 +33,7 @@ export function ParentModuleSwitch({
           className={item === subject ? "button" : "button secondary"}
           aria-current={item === subject ? "true" : undefined}
           href={parentArchiveHref({ profileId, goal, subject: item, hash: targetHash })}
+          scroll={false}
         >
           {subjectLabel(item)}
         </Link>

@@ -33,7 +33,7 @@ export function FamilyBootstrap() {
 
   return (
     <section className="panel family-panel" id="family-access" aria-labelledby="create-family-heading">
-      <p className="eyebrow">01 / Family access</p>
+      <p className="eyebrow">Family access</p>
       <h2 id="create-family-heading">Create your family</h2>
       <p className="lede">Start with one child’s profile. You can add another child at any time.</p>
       <form className="stack-form" onSubmit={createFamily} aria-busy={pending}>
